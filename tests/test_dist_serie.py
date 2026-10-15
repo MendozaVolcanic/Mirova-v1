@@ -1,0 +1,59 @@
+"""
+Tests del lector del panel "Last Month" de Dist.png como serie de tiempo
+(dist_serie.py, distancia aproximada de cada pasada).
+
+Por qué existe: Dist.png no es una foto de la pasada sino un gráfico de unos 30
+días, donde cada pasada con anomalía queda dibujada como un marcador a la altura
+de su distancia. El OCR de hoy lee sólo la estrella (la pasada de la cabecera);
+leer el panel entero permite recuperar la distancia de pasadas cuya imagen propia
+ya fue reemplazada. Estudio y verificador: repo VRP-chile,
+experiments/_s151_distancia_ocr/ (INFORME.md y verificador/VERIFICADOR.md).
+
+Fixture: imagen REAL de Nevados de Chillán VIIRS 375 escrita el 2026-10-15
+14:06 UTC (mirova-tif-archive). Los valores esperados salen de correr el lector
+del estudio (con scipy) sobre esta misma imagen.
+"""
+import os
+
+import pytest
+
+from conftest import FIXTURES
+
+DIST_CHILLAN = os.path.join(FIXTURES, "dist", "chillan_viirs375_dist_20261015_140626.png")
+
+
+def test_lee_geometria_del_panel():
+    import dist_serie as D
+    x = D.leer(DIST_CHILLAN)
+    assert x is not None
+    g = x["geo"]
+    assert g["techo"] == pytest.approx(110.0, abs=1)
+    assert g["eje"] == pytest.approx(295.0, abs=1)
+    assert len(g["ticks"]) == 6
+    # unos 15,2 px por día (marcas semanales separadas por ~106,5 px)
+    assert 15.0 < g["ppd"] < 15.4
+
+
+def test_lee_marcadores_estrella_y_punteada():
+    import dist_serie as D
+    x = D.leer(DIST_CHILLAN)
+    ms = x["marcadores"]
+    assert len(ms) == 40
+    assert all(0.0 <= m["km"] <= 25.5 for m in ms)
+    # la pasada de 22 MW del 2026-10-15 05:00 está cerca del cráter (informe §5: 0,41 a 1,49 km)
+    assert any(m["tipo"] == "circulo" and 0.41 <= m["km"] <= 1.49 for m in ms)
+    assert x["estrella"]["km"] == pytest.approx(0.94, abs=0.05)
+    assert x["punteada"] == pytest.approx(731.0, abs=1)
+
+
+def test_igual_al_lector_del_estudio_con_scipy():
+    """El port usa OpenCV en vez de scipy (scipy no está en requirements). Si
+    scipy está instalado, la correlación debe dar exactamente los mismos picos."""
+    scipy_signal = pytest.importorskip("scipy.signal")
+    import numpy as np
+    import dist_serie as D
+    rng = np.random.default_rng(0)
+    mask = rng.random((60, 80)) > 0.7
+    for tpl in [D.RING] + D.SQUARES:
+        ref = scipy_signal.correlate2d(mask.astype(float), tpl.astype(float), mode="same") / tpl.sum()
+        assert np.allclose(D._score(mask, tpl), ref)
