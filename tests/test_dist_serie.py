@@ -38,12 +38,26 @@ def test_lee_marcadores_estrella_y_punteada():
     import dist_serie as D
     x = D.leer(DIST_CHILLAN)
     ms = x["marcadores"]
-    assert len(ms) == 40
+    # 39 con el desempate al centro de la meseta; el lector del estudio lee 40 (decide el ruido numérico en un
+    # empate y deja un pico a 3 px de su vecino). El re-control completo valida esta variante, no el conteo de una imagen.
+    assert len(ms) == 39
     assert all(0.0 <= m["km"] <= 25.5 for m in ms)
     # la pasada de 22 MW del 2026-10-15 05:00 está cerca del cráter (informe §5: 0,41 a 1,49 km)
     assert any(m["tipo"] == "circulo" and 0.41 <= m["km"] <= 1.49 for m in ms)
     assert x["estrella"]["km"] == pytest.approx(0.94, abs=0.05)
     assert x["punteada"] == pytest.approx(731.0, abs=1)
+
+
+def test_pico_va_al_centro_de_la_meseta_de_empate():
+    """Una meseta de tres filas empatadas: el pico es la fila del medio, no la de
+    arriba ni la que elija el ruido numérico."""
+    import numpy as np
+    import dist_serie as D
+    s = np.zeros((20, 20))
+    s[8:11, 9] = 0.95
+    s[9, 9] += 1e-16          # ruido como el de la correlación: no debe decidir
+    picos = D._picos(s, 0.65)
+    assert [(y, x) for y, x, _ in picos] == [(9, 9)]
 
 
 def test_igual_al_lector_del_estudio_con_scipy():

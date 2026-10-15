@@ -47,10 +47,13 @@ def _score(mask, tpl):
 
 
 def _picos(score, umbral, sep=3):
-    # Un marcador cuadrado da el mismo puntaje en dos filas vecinas; sin redondear, el empate lo decide el ruido de
-    # punto flotante (1e-16) y cambia con la libreria. Redondeado y con orden estable, gana el primero en orden de
-    # raster (la fila de arriba). Contra el lector del estudio (scipy): 449 imagenes, mismos marcadores, la altura
-    # difiere a lo mas 1 px (0,135 km) en los empates (medido 2026-10-15).
+    # Un marcador cuadrado da el mismo puntaje en una meseta de pixeles vecinos; sin redondear, el empate lo decide el
+    # ruido de punto flotante (1e-16) y cambia con la libreria (contra el lector del estudio, el numero de marcadores
+    # cambiaba en 118 de 449 imagenes). Se redondea, se ordena estable y el pico se mueve al CENTRO de la meseta
+    # (pixeles con el mismo puntaje a +-sep), que es el centro del marcador y por lo tanto su distancia.
+    # Re-control del estudio con este lector (vuelta 65 del loop, 2026-10-15; VRP-chile
+    # experiments/_s151_distancia_ocr/recontrol/): dibujadas 98,6 % (estudio 98,5), error del caso unico mediana
+    # 0,07 km y p90 0,64 (estudio 0,08 y 0,64), decisiones cerca/lejos erradas 41 de 1.353 (estudio 40).
     score = np.round(score, 9)
     ys, xs = np.nonzero(score >= umbral)
     orden = np.argsort(-score[ys, xs], kind="stable")
@@ -58,7 +61,10 @@ def _picos(score, umbral, sep=3):
     for i in orden:
         y, x = ys[i], xs[i]
         if all(abs(y - a) > sep or abs(x - b) > sep for a, b, _ in tomados):
-            tomados.append((int(y), int(x), float(score[y, x])))
+            s = score[y, x]
+            y0, x0 = max(0, y - sep), max(0, x - sep)
+            py, px = np.nonzero(score[y0:y + sep + 1, x0:x + sep + 1] == s)
+            tomados.append((int(round(y0 + py.mean())), int(round(x0 + px.mean())), float(s)))
     return tomados
 
 
