@@ -240,3 +240,54 @@ def test_sin_lectura_no_decide():
     import dist_serie as D
     for metodo in ("pendiente", "calado_debil", "sin_control"):
         assert D.decidir(metodo, None, None, None, "Villarrica") is None
+
+
+def test_tabla_solo_pasadas_dibujables_de_la_tabla():
+    """Las conocidas son pasadas de latest.php con VRP > 0 y distancia: MIROVA
+    sólo dibuja pasadas con anomalía, y las RUTINA traen Distancia_km = 0, que
+    calzaría con cualquier marcador del cráter. Las filas OCR quedan fuera
+    (cambio 1). El volcán se lleva al nombre de MIROVA, el del índice de PNG."""
+    import pandas as pd
+    import dist_serie as D
+    c = pd.DataFrame([
+        ("2026-10-15 05:00:00", "Puyehue-Cordon Caulle", "VIIRS375", 0.4, 7.7, "ALERTA_TERMICA"),
+        ("2026-10-15 05:30:00", "Puyehue-Cordon Caulle", "VIIRS375", 0.0, 0.0, "RUTINA"),
+        ("2026-10-15 06:00:00", "Puyehue-Cordon Caulle", "VIIRS375", 0.3, 7.9, "ALERTA_TERMICA_OCR"),
+        ("2026-10-15 06:30:00", "Puyehue-Cordon Caulle", "VIIRS375", 0.3, None, "ALERTA_TERMICA"),
+        ("2026-10-15 07:00:00", "Nevados de Chillan", "VIIRS", 9.0, 1.0, "ALERTA_TERMICA"),
+        ("2026-10-15 07:10:00", "Nevados de Chillan", "VIIRS375", 22.1, 0.9, "ALERTA_TERMICA"),
+    ], columns=["Fecha_Satelite_UTC", "Volcan", "Sensor", "VRP_MW", "Distancia_km", "Tipo_Registro"])
+    t = D.tabla(c, "VIIRS375")
+    # ordenadas por volcán y hora
+    assert list(t.vol) == ["ChillanNevadosde", "PuyehueCordonCaulle"]
+    assert list(t.t) == [pd.Timestamp("2026-10-15 07:10:00"), pd.Timestamp("2026-10-15 05:00:00")]
+
+
+# ---------------------------------------------------------------- la cifra del OCR en la columna
+def test_marcador_a_la_cifra_ocr_mas_uno_lejano_queda_ambiguo():
+    """Si la columna trae un marcador a la cifra que midió el OCR y la
+    eliminación se queda con otro lejano, la serie no sabe cuál es de esta
+    pasada: en las pasadas OCR que también están en la tabla, con ese patrón la
+    serie dijo «lejos» en 5 de 9 cuya verdad era cráter (VRP-chile, medición del
+    2026-10-16). Se marca ambiguo con el intervalo de los dos, no «lejos»."""
+    import dist_serie as D
+    ms = [_m("2026-10-15 05:10", 0.95), _m("2026-10-15 05:40", 16.5)]
+    r = D.con_cifra_ocr(P, ms, {"clase": "unico", "km": 16.5, "kmin": 16.5, "kmax": 16.5, "n_col": 2}, 0.95)
+    assert (r["clase"], r["km"], r["kmin"], r["kmax"]) == ("ambiguo", None, 0.95, 16.5)
+    assert D.decidir(r["clase"], r["km"], r["kmin"], r["kmax"], "Isluga") == "indecidible"
+
+
+def test_cifra_ocr_sin_marcador_o_ya_elegida_no_cambia_nada():
+    import dist_serie as D
+    unico_lejos = {"clase": "unico", "km": 16.5, "kmin": 16.5, "kmax": 16.5, "n_col": 1}
+    # sin marcador a la cifra del OCR (el caso diurno firme): la serie manda
+    assert D.con_cifra_ocr(P, [_m("2026-10-15 05:40", 16.5)], unico_lejos, 0.95) == unico_lejos
+    # la eliminación ya eligió el marcador de la cifra OCR
+    ms = [_m("2026-10-15 05:10", 0.95), _m("2026-10-15 05:40", 16.5)]
+    cerca = {"clase": "unico", "km": 0.95, "kmin": 0.95, "kmax": 0.95, "n_col": 2}
+    assert D.con_cifra_ocr(P, ms, cerca, 0.95) == cerca
+    # sin cifra del OCR (vacía o 0, que en el OCR es «no medida»)
+    for ocr in (None, 0.0, float("nan")):
+        assert D.con_cifra_ocr(P, ms, unico_lejos, ocr) == unico_lejos
+    # el marcador de la cifra OCR es de otra noche
+    assert D.con_cifra_ocr(P, [_m("2026-10-16 05:10", 0.95), _m("2026-10-15 05:40", 16.5)], unico_lejos, 0.95) == unico_lejos

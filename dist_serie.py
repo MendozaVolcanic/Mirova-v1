@@ -178,6 +178,28 @@ def solo_tabla(conocidas):
     return conocidas[~conocidas.Tipo_Registro.astype(str).str.endswith("_OCR")]
 
 
+def tabla(df, sensor):
+    """Pasadas conocidas de un sensor: filas de la tabla latest.php (no _OCR, cambio 1) con VRP > 0 y Distancia_km.
+    MIROVA solo dibuja pasadas con anomalia; las RUTINA traen Distancia_km = 0 y calzarian con cualquier marcador del
+    crater. Agrega t (Fecha_Satelite_UTC) y vol (nombre de MIROVA, el del indice de PNG)."""
+    d = solo_tabla(df)
+    d = d[(d.Sensor == sensor) & (pd.to_numeric(d.VRP_MW, errors="coerce") > 0)
+          & pd.to_numeric(d.Distancia_km, errors="coerce").notna()].copy()
+    d["Distancia_km"] = pd.to_numeric(d.Distancia_km)
+    d["t"] = pd.to_datetime(d.Fecha_Satelite_UTC)
+    d["vol"] = d.Volcan.map(id_mirova)
+    return d.sort_values(["vol", "t"])
+
+
+def id_mirova(volcan):
+    """Nombre de MIROVA (el de mirova-tif-archive) para el nombre del CSV o un alias; un volcan desconocido es error."""
+    from volcanes import VOLCANES
+    for v in VOLCANES.values():
+        if volcan == v["nombre"] or volcan == v["id_mirova"] or volcan in v["alias"]:
+            return v["id_mirova"]
+    raise KeyError(volcan)
+
+
 def pareos(ms, ref):
     """Cuantos marcadores calzan con alguna pasada de ref (columnas t y Distancia_km). Sobre 25,3 km no hay dibujo."""
     n = 0
@@ -308,3 +330,25 @@ def decidir(clase, km, kmin, kmax, volcan):
     if lo > u + MARGEN_KM:
         return "lejos"
     return "indecidible"
+
+
+def con_cifra_ocr(t, ms, res, ocr_km):
+    """Si la fila trae una distancia medida por el OCR (> 0; en el OCR el 0 es «no medida») y su columna tiene un
+    marcador a esa cifra (+-0,6 km) que la eliminacion dejo fuera, el resultado pasa a ambiguo con el intervalo que
+    incluye ese marcador. Por que: con una columna de dos marcadores, uno a la cifra del OCR y otro lejano, la serie
+    no sabe cual es de esta pasada; en las pasadas OCR que tambien estan en la tabla dijo «lejos» en 5 de 9 cuya
+    verdad era crater (VRP-chile, medicion del 2026-10-16). La serie es una segunda lectura, no una correccion."""
+    try:
+        o = float(ocr_km)
+    except (TypeError, ValueError):
+        return res
+    if not o > 0 or res["clase"] not in ("unico", "ambiguo", "solapado"):
+        return res
+    o = min(o, 25.0)
+    t = pd.Timestamp(t)
+    en_cifra = [m["km"] for m in ms
+                if abs((m["t"] - t).total_seconds()) / 86400 <= W and abs(m["km"] - o) <= TOL_KM]
+    if not en_cifra or res["kmin"] - TOL_KM <= o <= res["kmax"] + TOL_KM:
+        return res
+    kmin, kmax = min([res["kmin"]] + en_cifra), max([res["kmax"]] + en_cifra)
+    return dict(res, clase="ambiguo", km=None, kmin=kmin, kmax=kmax)
