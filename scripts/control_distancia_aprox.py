@@ -68,7 +68,7 @@ def main(cons, muestra, salida):
                         pareos=cb["pareos"], desfase=cb["desfase"],
                         dec=D.decidir(e["clase"], e["km"], e["kmin"], e["kmax"], r.vol)))
     X = pd.DataFrame(out)
-    X.to_csv(salida, index=False, lineterminator="\n")
+    X.to_csv(salida, index=False, lineterminator="\n", float_format="%.4f")
     print(f"imagenes leidas {len(cache)}, pasadas de control {len(X)}, {time.time() - t0:.0f} s")
     d = X[X.dec.isin(["cerca", "lejos"])]
     print(f"decididas {len(d)} de {len(X)}; erradas {(d.dec != d.real).sum()} ({100 * (d.dec != d.real).mean():.1f} %)")
