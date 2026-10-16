@@ -200,3 +200,43 @@ def test_igual_al_lector_del_estudio_con_scipy():
     for tpl in [D.RING] + D.SQUARES:
         ref = scipy_signal.correlate2d(mask.astype(float), tpl.astype(float), mode="same") / tpl.sum()
         assert np.allclose(D._score(mask, tpl), ref)
+
+
+# ---------------------------------------------------------------- decisión cerca o lejos (tarea 6)
+def test_decision_cerca_lejos_e_indecidible_con_el_limite_del_volcan():
+    """Margen de 0,6 km a cada lado del límite (la tolerancia de lectura del
+    control). Villarrica tiene límite 5 km en volcanes.py."""
+    import dist_serie as D
+    assert D.decidir("unico", 4.3, 4.3, 4.3, "Villarrica") == "cerca"
+    assert D.decidir("unico", 5.7, 5.7, 5.7, "Villarrica") == "lejos"
+    assert D.decidir("unico", 5.2, 5.2, 5.2, "Villarrica") == "indecidible"
+    # un intervalo decide sólo si cae entero de un lado
+    assert D.decidir("ambiguo", None, 0.4, 1.5, "Villarrica") == "cerca"
+    assert D.decidir("ambiguo", None, 1.2, 23.5, "Villarrica") == "indecidible"
+    assert D.decidir("solapado", None, 8.0, 12.0, "Villarrica") == "lejos"
+
+
+def test_decision_lee_el_limite_de_volcanes_py():
+    """Los límites no se copian: Lastarria 3, Copahue 4, Tupungatito 7 y PCC 20
+    (con el nombre del CSV y con el de MIROVA)."""
+    import dist_serie as D
+    import volcanes
+    assert D.limite_km("Lastarria") == volcanes.LIMITES_Y_COORDENADAS["Lastarria"]["LIMITE_KM"] == 3.0
+    assert D.decidir("unico", 3.8, 3.8, 3.8, "Lastarria") == "lejos"
+    assert D.decidir("unico", 3.8, 3.8, 3.8, "Copahue") == "indecidible"
+    assert D.decidir("unico", 6.2, 6.2, 6.2, "Tupungatito") == "cerca"
+    assert D.decidir("unico", 8.0, 8.0, 8.0, "Puyehue-Cordon Caulle") == "cerca"
+    assert D.decidir("unico", 8.0, 8.0, 8.0, "PuyehueCordonCaulle") == "cerca"
+
+
+def test_sin_marcador_es_posible_lejos_nunca_cerca():
+    """Sin marcador en la columna: la pasada puede estar a más de 25 km, que el
+    panel no dibuja (en el control, 129 de 138 eran lejanas)."""
+    import dist_serie as D
+    assert D.decidir("sin_marcador", None, None, None, "Villarrica") == "posible >25 km"
+
+
+def test_sin_lectura_no_decide():
+    import dist_serie as D
+    for metodo in ("pendiente", "calado_debil", "sin_control"):
+        assert D.decidir(metodo, None, None, None, "Villarrica") is None

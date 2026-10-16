@@ -278,3 +278,33 @@ def eliminar(t, ms, otras):
         return {"clase": "solapado", "km": None, "kmin": min(kms), "kmax": max(kms), "n_col": len(col)}
     kr = [m["km"] for m in restantes]
     return {"clase": "ambiguo", "km": None, "kmin": min(kr), "kmax": max(kr), "n_col": len(col)}
+
+
+# ---------------------------------------------------------------- decision cerca o lejos
+# Portado de decision.py del estudio. La decision NO se escribe en el CSV: queda como funcion para quien lo consuma,
+# porque depende del limite de alerta, que es de cada volcan y puede cambiar.
+MARGEN_KM = TOL_KM      # margen a cada lado del limite: la tolerancia de lectura del control (0,6 km)
+
+
+def limite_km(volcan):
+    """Limite de alerta del volcan (volcanes.py, por nombre del CSV o por id de MIROVA). Un volcan desconocido es un
+    error: no se adivina un limite."""
+    from volcanes import LIMITES_Y_COORDENADAS
+    return float(LIMITES_Y_COORDENADAS[volcan]["LIMITE_KM"])
+
+
+def decidir(clase, km, kmin, kmax, volcan):
+    """cerca (todo el intervalo bajo limite - 0,6 km), lejos (todo sobre limite + 0,6), indecidible (cruza la franja),
+    "posible >25 km" (sin_marcador: el panel no dibuja sobre 25 km; nunca cerca) o None (sin lectura: pendiente,
+    calado_debil, sin_control). En el caso unico el intervalo es el punto."""
+    if clase == "sin_marcador":
+        return "posible >25 km"
+    if clase not in ("unico", "ambiguo", "solapado"):
+        return None
+    lo, hi = (km, km) if clase == "unico" else (kmin, kmax)
+    u = limite_km(volcan)
+    if hi < u - MARGEN_KM:
+        return "cerca"
+    if lo > u + MARGEN_KM:
+        return "lejos"
+    return "indecidible"
