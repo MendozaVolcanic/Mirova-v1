@@ -48,6 +48,44 @@ def test_lee_marcadores_estrella_y_punteada():
     assert x["punteada"] == pytest.approx(731.0, abs=1)
 
 
+TABLA_CHILLAN = os.path.join(FIXTURES, "dist", "tabla_chillan_viirs375_20260913_20261016.csv")
+LM_CHILLAN = "2026-10-15 14:06:26"     # last_modified de la imagen (index_png.csv de mirova-tif-archive)
+
+
+def _tabla():
+    import pandas as pd
+    t = pd.read_csv(TABLA_CHILLAN)
+    t["t"] = pd.to_datetime(t.Fecha_Satelite_UTC)
+    return t
+
+
+def test_calado_reproduce_el_del_estudio():
+    """El estudio cala esta imagen con 32 pareos, primera marca semanal el
+    2026-09-15 y desfase +0,76 d (calculado con su código sobre esta misma
+    tabla). Es uno de los 7 de 429 calados en el borde de la búsqueda (+0,80)."""
+    import pandas as pd
+    import dist_serie as D
+    cal = D.calibrar(D.leer(DIST_CHILLAN), pd.Timestamp(LM_CHILLAN), _tabla())
+    assert cal["L"] == pd.Timestamp("2026-09-15")
+    assert 0.70 <= cal["desfase"] <= 0.78
+    assert cal["pareos"] >= 30
+
+
+def test_calado_ignora_filas_ocr():
+    """Cambio 1 del verificador: las distancias del OCR no calan ni eliminan
+    (del 06-13 al 10-08 discrepan en ~24 %). Una fila OCR que calzaría un
+    marcador no debe sumar pareos."""
+    import pandas as pd
+    import dist_serie as D
+    x = D.leer(DIST_CHILLAN)
+    base = D.calibrar(x, pd.Timestamp(LM_CHILLAN), _tabla())
+    ms = D.marcadores_t(x, base["L"], base["desfase"])
+    libre = next(m for m in ms if D.pareos([m], _tabla()) == 0)
+    ocr = pd.DataFrame([{"t": libre["t"], "Distancia_km": libre["km"], "Tipo_Registro": "ALERTA_TERMICA_OCR"}])
+    con_ocr = pd.concat([_tabla(), ocr], ignore_index=True)
+    assert D.calibrar(x, pd.Timestamp(LM_CHILLAN), con_ocr)["pareos"] == base["pareos"]
+
+
 def test_pico_va_al_centro_de_la_meseta_de_empate():
     """Una meseta de tres filas empatadas: el pico es la fila del medio, no la de
     arriba ni la que elija el ruido numérico."""

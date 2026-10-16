@@ -15,6 +15,7 @@ limpio del 2026-10-15). Unico cambio: la correlacion usa OpenCV (ya en requireme
 tests/test_dist_serie.py comprueba que da lo mismo."""
 import cv2
 import numpy as np
+import pandas as pd
 from PIL import Image
 
 
@@ -155,3 +156,60 @@ def leer(path):
     xp = int(np.argmax(frac))
     punteada = float(xp + x0) if frac[xp] > 0.25 else None
     return {"geo": geo, "marcadores": marc, "estrella": estrella, "punteada": punteada}
+
+
+# ---------------------------------------------------------------- eje de tiempo
+# El eje x no trae fechas legibles: hay que calarlo. La fecha de la primera marca semanal (L) y el desfase horario
+# del dibujo se eligen por imagen, maximizando cuantos marcadores calzan con pasadas conocidas a +-TOL_T dias y
+# +-TOL_KM km. Portado de control_dist.py del estudio (calibrar_imagen, marcadores_t, pareos).
+TOL_T, TOL_KM = 0.12, 0.6
+
+
+def marcadores_t(lectura, L, desfase):
+    """Marcadores (y la estrella) con su hora: L + (x - primera marca) / px por dia + desfase."""
+    g = lectura["geo"]
+    ms = list(lectura["marcadores"]) + ([lectura["estrella"]] if lectura["estrella"] else [])
+    return [dict(m, t=L + pd.Timedelta(days=(m["x"] - g["ticks"][0]) / g["ppd"] + desfase)) for m in ms]
+
+
+def solo_tabla(conocidas):
+    """Cambio 1 del verificador limpio: sólo filas de la tabla latest.php. Las distancias del OCR discrepan mas de
+    2 km en ~24 % de las pasadas del 2026-06-13 al 10-08, asi que no calan ni eliminan."""
+    return conocidas[~conocidas.Tipo_Registro.astype(str).str.endswith("_OCR")]
+
+
+def pareos(ms, ref):
+    """Cuantos marcadores calzan con alguna pasada de ref (columnas t y Distancia_km). Sobre 25,3 km no hay dibujo."""
+    n = 0
+    for m in ms:
+        dt = (ref.t - m["t"]).dt.total_seconds().abs() / 86400
+        dk = (ref.Distancia_km.where(ref.Distancia_km <= 25.3, 999) - m["km"]).abs()
+        n += int(((dt <= TOL_T) & (dk <= TOL_KM)).any())
+    return n
+
+
+def calibrar(lectura, lm, conocidas):
+    """Cala el eje de tiempo de una imagen escrita en lm (UTC, sin zona). Candidatos: L = dia de lm - 31, -30 o
+    -29 dias; desfase de -0,30 a +0,78 d cada 0,02. Condicion fisica: ningun marcador despues de lm + 2 h. Desempate:
+    el marcador mas a la derecha mas cerca de lm. Devuelve {"pareos", "L", "desfase"} o None si no hay marcadores.
+    (En el estudio el desfase mediano por mes fue +0,48 a +0,53 d; 7 de 429 imagenes calan en el borde, >= +0,76.)"""
+    ref = solo_tabla(conocidas)
+    g = lectura["geo"]
+    ms = list(lectura["marcadores"]) + ([lectura["estrella"]] if lectura["estrella"] else [])
+    if not ms:
+        return None
+    xmax = max(m["x"] for m in ms)
+    mejor = None
+    for k in (-31, -30, -29):
+        L = lm.normalize() + pd.Timedelta(days=k)
+        for off in np.arange(-0.30, 0.80, 0.02):
+            tmax = L + pd.Timedelta(days=(xmax - g["ticks"][0]) / g["ppd"] + off)
+            if tmax > lm + pd.Timedelta(hours=2):
+                continue
+            n = pareos(marcadores_t(lectura, L, off), ref)
+            cand = (n, -abs((lm - tmax).total_seconds()), L, round(float(off), 2))
+            if mejor is None or cand[:2] > mejor[:2]:
+                mejor = cand
+    if mejor is None:
+        return None
+    return {"pareos": mejor[0], "L": mejor[2], "desfase": mejor[3]}
