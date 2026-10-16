@@ -213,3 +213,47 @@ def calibrar(lectura, lm, conocidas):
     if mejor is None:
         return None
     return {"pareos": mejor[0], "L": mejor[2], "desfase": mejor[3]}
+
+
+# ---------------------------------------------------------------- eliminacion
+# Las pasadas de una noche (04:30 a 07:00 UTC) caen en la misma columna del panel, a menos de 2 px: no se separan por
+# la hora, solo por la altura. La distancia de una pasada P sale de los marcadores de su columna menos los que explican
+# las otras pasadas de esa noche cuya distancia se conoce por la TABLA. Portado de control_dist.py (eliminar, otras_de).
+W = 0.15        # semiancho de la columna de una noche (dias)
+
+
+def otras_de(t, conocidas):
+    """Pasadas de la tabla de la misma noche que t (hasta W + 0,05 d), sin la propia (a menos de 3 min).
+    `conocidas` ya filtrada por volcan y sensor; las filas OCR se descartan aqui (cambio 1)."""
+    ref = solo_tabla(conocidas)
+    dd = (ref.t - pd.Timestamp(t)).dt.total_seconds().abs()
+    return ref[(dd / 86400 <= W + 0.05) & (dd > 180)]
+
+
+def eliminar(t, ms, otras):
+    """Distancia de la pasada t por eliminacion en su columna. ms: marcadores con hora (marcadores_t).
+    Devuelve {"clase", "km", "kmin", "kmax", "n_col"}; clase unico (un solo marcador sin explicar: km puntual),
+    ambiguo (varios: intervalo), solapado (todos explicados: la pasada esta tapada o a mas de 25 km; intervalo de la
+    columna) o sin_marcador (columna vacia: posible a mas de 25 km)."""
+    t = pd.Timestamp(t)
+    col = [m for m in ms if abs((m["t"] - t).total_seconds()) / 86400 <= W]
+    if not col:
+        return {"clase": "sin_marcador", "km": None, "kmin": None, "kmax": None, "n_col": 0}
+    restantes = list(col)
+    for _, k in otras.iterrows():
+        if not restantes:
+            break
+        if k.Distancia_km > 25.3:          # el panel llega a 25 km: sobre eso no se dibuja
+            continue
+        dk = [abs(m["km"] - min(k.Distancia_km, 25)) for m in restantes]
+        i = int(np.argmin(dk))
+        if dk[i] <= TOL_KM:
+            restantes.pop(i)
+    if len(restantes) == 1:
+        km = restantes[0]["km"]
+        return {"clase": "unico", "km": km, "kmin": km, "kmax": km, "n_col": len(col)}
+    if not restantes:
+        kms = [m["km"] for m in col]
+        return {"clase": "solapado", "km": None, "kmin": min(kms), "kmax": max(kms), "n_col": len(col)}
+    kr = [m["km"] for m in restantes]
+    return {"clase": "ambiguo", "km": None, "kmin": min(kr), "kmax": max(kr), "n_col": len(col)}

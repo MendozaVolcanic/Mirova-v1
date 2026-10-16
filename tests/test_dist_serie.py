@@ -86,6 +86,66 @@ def test_calado_ignora_filas_ocr():
     assert D.calibrar(x, pd.Timestamp(LM_CHILLAN), con_ocr)["pareos"] == base["pareos"]
 
 
+# ---------------------------------------------------------------- eliminación (tarea 3)
+def _m(t, km):
+    import pandas as pd
+    return {"tipo": "circulo", "x": 0, "y": 0, "km": km, "t": pd.Timestamp(t)}
+
+
+def _conocidas(filas):
+    import pandas as pd
+    d = pd.DataFrame(filas, columns=["t", "Distancia_km", "Tipo_Registro"])
+    d["t"] = pd.to_datetime(d.t, format="mixed")
+    return d
+
+
+P ="2026-10-15 05:00:00"          # la pasada buscada
+
+
+def test_eliminacion_unico():
+    import dist_serie as D
+    ms = [_m("2026-10-15 05:30", 0.9), _m("2026-10-15 06:10", 12.0)]
+    otras = D.otras_de(P, _conocidas([("2026-10-15 06:10", 12.1, "FALSO_POSITIVO")]))
+    r = D.eliminar(P, ms, otras)
+    assert (r["clase"], r["km"], r["kmin"], r["kmax"], r["n_col"]) == ("unico", 0.9, 0.9, 0.9, 2)
+
+
+def test_eliminacion_ambiguo_da_el_intervalo():
+    import dist_serie as D
+    ms = [_m("2026-10-15 05:00", 1.2), _m("2026-10-15 05:40", 23.5)]
+    r = D.eliminar(P, ms, D.otras_de(P, _conocidas([])))
+    assert (r["clase"], r["km"], r["kmin"], r["kmax"]) == ("ambiguo", None, 1.2, 23.5)
+
+
+def test_eliminacion_solapado_y_sin_marcador():
+    import dist_serie as D
+    ms = [_m("2026-10-15 05:20", 3.0)]
+    otras = D.otras_de(P, _conocidas([("2026-10-15 05:20", 3.2, "ALERTA_TERMICA")]))
+    r = D.eliminar(P, ms, otras)
+    assert (r["clase"], r["kmin"], r["kmax"]) == ("solapado", 3.0, 3.0)
+    # un marcador de otra noche no cuenta: la columna queda vacía
+    r = D.eliminar(P, [_m("2026-10-16 05:00", 3.0)], D.otras_de(P, _conocidas([])))
+    assert r["clase"] == "sin_marcador" and r["n_col"] == 0
+
+
+def test_eliminacion_no_descuenta_con_distancias_ocr():
+    """Cambio 1: una fila OCR que calzaría el marcador no lo descuenta."""
+    import dist_serie as D
+    ms = [_m("2026-10-15 05:20", 3.0), _m("2026-10-15 05:50", 9.0)]
+    otras = D.otras_de(P, _conocidas([("2026-10-15 05:50", 9.0, "ALERTA_TERMICA_OCR")]))
+    assert len(otras) == 0
+    assert D.eliminar(P, ms, otras)["clase"] == "ambiguo"
+
+
+def test_otras_de_excluye_la_propia_pasada_y_otras_noches():
+    import dist_serie as D
+    c = _conocidas([(P, 1.0, "ALERTA_TERMICA"),                   # la misma pasada (menos de 3 min)
+                    ("2026-10-15 05:02:30", 1.0, "RUTINA"),       # también la misma
+                    ("2026-10-15 06:30", 5.0, "ALERTA_TERMICA"),  # misma noche
+                    ("2026-10-16 05:00", 5.0, "ALERTA_TERMICA")]) # otra noche
+    assert list(D.otras_de(P, c).Distancia_km) == [5.0]
+
+
 def test_pico_va_al_centro_de_la_meseta_de_empate():
     """Una meseta de tres filas empatadas: el pico es la fila del medio, no la de
     arriba ni la que elija el ruido numérico."""
