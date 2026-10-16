@@ -291,3 +291,21 @@ def test_cifra_ocr_sin_marcador_o_ya_elegida_no_cambia_nada():
         assert D.con_cifra_ocr(P, ms, unico_lejos, ocr) == unico_lejos
     # el marcador de la cifra OCR es de otra noche
     assert D.con_cifra_ocr(P, [_m("2026-10-16 05:10", 0.95), _m("2026-10-15 05:40", 16.5)], unico_lejos, 0.95) == unico_lejos
+
+
+# ---------------------------------------------------------------- umbral de calado débil (tarea 5)
+def test_umbral_de_pareos_sale_del_control_portado():
+    """PAREOS_MINIMOS no se elige: es el que da scripts/umbral_pareos.py sobre el
+    control corrido con este mismo lector (scripts/control_distancia_aprox.py,
+    salida en tests/fixtures/dist/control_port.csv). Si el lector o el calado
+    cambian, hay que volver a correr el control y este test lo exige."""
+    import importlib.util
+    import pandas as pd
+    import dist_serie as D
+    ruta = os.path.join(os.path.dirname(FIXTURES), "..", "scripts", "umbral_pareos.py")
+    spec = importlib.util.spec_from_file_location("umbral_pareos", ruta)
+    U = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(U)
+    X = pd.read_csv(os.path.join(FIXTURES, "dist", "control_port.csv"))
+    _, _, _, error_global = U.tasas(X)
+    assert U.umbral(X, min(error_global, U.ERROR_GLOBAL_ESTUDIO)) == D.PAREOS_MINIMOS

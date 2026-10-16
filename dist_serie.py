@@ -237,6 +237,27 @@ def calibrar(lectura, lm, conocidas):
     return {"pareos": mejor[0], "L": mejor[2], "desfase": mejor[3]}
 
 
+# ---------------------------------------------------------------- umbral de calado debil (cambio 3)
+# Con pocos pareos el eje de tiempo puede quedar corrido y la columna de la noche ser otra. PAREOS_MINIMOS NO se eligio:
+# es el menor umbral (de 4 a 20) cuyo error de decision cerca/lejos, entre las pasadas que lo cumplen, no supera el error
+# global del control. Control con ESTE lector y los cambios 1 y 2 del verificador (scripts/control_distancia_aprox.py
+# sobre las 429 Dist.png de la muestra del estudio, 2026-04-14 a 2026-10-11; salida en
+# tests/fixtures/dist/control_port.csv), tabla de scripts/umbral_pareos.py (2026-10-16):
+#   control: 1549 pasadas, decididas 1240 (80.1 %), erradas 38 (3.1 %)
+#   umbral | decididas | erradas (error) || quedan fuera: decididas, erradas
+#      4   |   1224    |  37 (3.0 %)     ||   16,  1        <- PAREOS_MINIMOS
+#      8   |   1134    |  36 (3.2 %)     ||  106,  2
+#     12   |   1070    |  36 (3.4 %)     ||  170,  2
+#     20   |    894    |  35 (3.9 %)     ||  346,  3
+# Lectura: el error NO sube con pocos pareos (por pareos exactos: 0 -> 1 de 1 errada, 1 a 3 -> 0 de 15, 4 a 7 -> 1 de
+# 90); se concentra en las imagenes con 20 a 40 pareos, volcanes con muchas pasadas por noche, donde el riesgo es de
+# atribucion. El umbral cae en el piso de la busqueda y deja fuera, sobre todo, el calado nulo (0 pareos), cuya unica
+# decision fue errada (Villarrica 2026-06-01 17:30, a 29 km, leida en 0,95). Calados en el borde de la busqueda
+# (desfase >= +0,76 d): 4 imagenes, 9 decisiones, 1 errada, la misma de 0 pareos; con el umbral, 8 de 8 correctas
+# (contra 3,0 % del resto; Fisher p = 0,25 con la errada incluida). No se justifica tratar el borde aparte.
+PAREOS_MINIMOS = 4
+
+
 # ---------------------------------------------------------------- eleccion de la imagen
 # Cambio 2 del verificador: solo imagenes de 1 a 25 dias despues de la pasada (el rango que el control cubrio; con
 # menos de 1 dia la columna todavia puede recibir pasadas de la misma noche). Se elige la MAS RECIENTE del rango, la
