@@ -146,6 +146,37 @@ def test_otras_de_excluye_la_propia_pasada_y_otras_noches():
     assert list(D.otras_de(P, c).Distancia_km) == [5.0]
 
 
+# ---------------------------------------------------------------- elección de la imagen (tarea 4)
+def _indice(filas):
+    import pandas as pd
+    return pd.DataFrame(filas, columns=["last_modified_utc", "md5", "png_path"])
+
+
+def test_imagen_mas_reciente_dentro_de_1_a_25_dias():
+    import dist_serie as D
+    idx = _indice([("2026-10-15T12:00:00+00:00", "a", "hoy.png"),       # 0,3 d: muy pronto
+                   ("2026-10-18T05:00:00+00:00", "b", "tres.png"),      # 3 d
+                   ("2026-11-01T05:00:00+00:00", "c", "diecisiete.png"),  # 17 d: la más reciente válida
+                   ("2026-11-12T05:00:00+00:00", "d", "veintiocho.png")])  # 28 d: fuera
+    assert D.imagen_para(P, idx)["png_path"] == "diecisiete.png"
+
+
+def test_sin_imagen_valida_queda_pendiente():
+    import dist_serie as D
+    assert D.imagen_para(P, _indice([("2026-10-15T12:00:00+00:00", "a", "hoy.png")])) is None
+    assert D.imagen_para(P, _indice([("2026-11-12T05:00:00+00:00", "a", "tarde.png")])) is None
+
+
+def test_md5_repetido_vale_por_su_primera_aparicion():
+    """A106 de VRP-chile: MIROVA a veces vuelve a servir una imagen vieja bajo
+    una hora nueva. La copia tardía tiene el contenido de la primera, así que su
+    antigüedad es la de la primera: aquí 0,3 d, no 3 d."""
+    import dist_serie as D
+    idx = _indice([("2026-10-15T12:00:00+00:00", "a", "hoy.png"),
+                   ("2026-10-18T05:00:00+00:00", "a", "hoy_reservida.png")])
+    assert D.imagen_para(P, idx) is None
+
+
 def test_pico_va_al_centro_de_la_meseta_de_empate():
     """Una meseta de tres filas empatadas: el pico es la fila del medio, no la de
     arriba ni la que elija el ruido numérico."""

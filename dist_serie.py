@@ -215,6 +215,27 @@ def calibrar(lectura, lm, conocidas):
     return {"pareos": mejor[0], "L": mejor[2], "desfase": mejor[3]}
 
 
+# ---------------------------------------------------------------- eleccion de la imagen
+# Cambio 2 del verificador: solo imagenes de 1 a 25 dias despues de la pasada (el rango que el control cubrio; con
+# menos de 1 dia la columna todavia puede recibir pasadas de la misma noche). Se elige la MAS RECIENTE del rango, la
+# que recomienda el informe §7 (el verificador midio el mismo error que con la primera).
+MIN_DIAS, MAX_DIAS = 1.0, 25.0
+
+
+def imagen_para(t, indice, min_dias=MIN_DIAS, max_dias=MAX_DIAS):
+    """Fila del indice (columnas last_modified_utc, md5, png_path; ya filtrado por volcan, sensor y tipo Dist) de la
+    imagen a usar para la pasada t, o None (pendiente). Un md5 repetido cuenta por su PRIMERA aparicion: MIROVA a veces
+    vuelve a servir una imagen vieja bajo una hora nueva (A106 de VRP-chile), y su contenido es el de la primera."""
+    if indice is None or len(indice) == 0:
+        return None
+    d = indice.copy()
+    d["lm"] = pd.to_datetime(d.last_modified_utc, utc=True).dt.tz_localize(None)
+    d = d.sort_values("lm").drop_duplicates("md5", keep="first")
+    t = pd.Timestamp(t)
+    ok = d[(d.lm >= t + pd.Timedelta(days=min_dias)) & (d.lm <= t + pd.Timedelta(days=max_dias))]
+    return None if ok.empty else ok.iloc[-1]
+
+
 # ---------------------------------------------------------------- eliminacion
 # Las pasadas de una noche (04:30 a 07:00 UTC) caen en la misma columna del panel, a menos de 2 px: no se separan por
 # la hora, solo por la altura. La distancia de una pasada P sale de los marcadores de su columna menos los que explican
