@@ -289088,3 +289088,6 @@
 [2026-12-05 18:46:55] INICIO SCRAPER V17 (+ Tupungatito)
 [2026-12-05 18:46:57] Filas leídas desde latest.php: 531
 [2026-12-05 18:46:57] Proceso completado correctamente.
+[2026-12-05 18:51:09] INICIO SCRAPER V17 (+ Tupungatito)
+[2026-12-05 18:51:09] Filas leídas desde latest.php: 531
+[2026-12-05 18:51:10] Proceso completado correctamente.
