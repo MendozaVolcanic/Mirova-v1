@@ -6,9 +6,16 @@ name: Vigilante de dato
 # tiene mas de 60 min, queda en rojo (GitHub avisa por correo de un workflow programado en rojo).
 # Umbral medido en vigilante_dato.py. Baja solo los dos archivos que usa: el repo pesa ~14 GB.
 
+# 2026-12-20: GitHub corrio 3,4 de las 48 corridas diarias (13 al 20-dic); hueco mediano 6,0 h, maximo
+# 17,7 h, asi que el umbral de 60 min se notaba horas tarde. Ahora tambien corre al terminar cada
+# corrida del scraper (que dispara cron-job.org): si el scraper corre y no trae dato, el rojo llega en
+# minutos. Si el disparo externo muere, el scraper no corre y lo cubre el cron, que queda de respaldo.
 on:
   schedule:
     - cron: '7,37 * * * *'
+  workflow_run:
+    workflows: ["Monitor Volcanico VRP"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
