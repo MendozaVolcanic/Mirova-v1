@@ -56,6 +56,10 @@ from volcanes import VOLCANES_CONFIG, clasificacion_mirova, archivo_volcan
 from horas_utc import ahora_cl_y_utc, convertir_local_cl, COL_PROCESO_UTC, COL_ULTIMA_UTC
 from dist_aprox_columnas import COLUMNAS as COLUMNAS_DIST_APROX, escribir_ocr
 from orden_registros import ordenar_registros
+from consulta_mirova import CABECERAS, descargar, preparar
+
+# Imagenes de la corrida anterior, para no volver a bajar lo que no cambio (la carpeta la define ocr_workflow.yml).
+CACHE_IMAGENES = os.environ.get("MIROVA_CACHE_OCR") or None
 
 SENSORES = ["VIIRS375", "VIIRS", "MODIS"]
 
@@ -360,11 +364,7 @@ def fila_vrp_sin_geometria(volcan, sensor, dt_pasada, vrp_mw, cab_dist,
 def descargar_imagen_temp(session, url, ruta_destino):
     """Descarga imagen temporal"""
     try:
-        r = session.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=25)
-        if r.status_code == 200 and len(r.content) > 5000:
-            with open(ruta_destino, 'wb') as f:
-                f.write(r.content)
-            return True
+        return descargar(session, url, ruta_destino, CACHE_IMAGENES)
     except Exception as e:
         print(f"  ⚠️ Descarga temporal falló ({url.split('/')[-1]}): {e}")
     return False
@@ -412,7 +412,7 @@ def descargar_imagenes_permanentes(session, volcan_id, sensor, evento, es_verifi
             continue
         
         try:
-            r = session.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=25)
+            r = session.get(url, headers=CABECERAS, timeout=25)
             if r.status_code == 200 and len(r.content) > 5000:
                 # V31: esta descarga es aparte de la que se analizó, y MIROVA
                 # pudo cambiar la imagen entre medio. Se guarda con la hora de la
@@ -757,7 +757,7 @@ def procesar():
     print("🔬 SCRAPER OCR V21 - INICIO (Contexto latest.php)")
     print("="*80)
     
-    session = requests.Session()
+    session = preparar(requests.Session())
     
     # Cargar CSVs existentes
     df_ocr = pd.read_csv(DB_OCR) if os.path.exists(DB_OCR) else pd.DataFrame(columns=COLUMNAS_OCR)

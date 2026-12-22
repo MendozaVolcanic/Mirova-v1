@@ -77,8 +77,25 @@ jobs:
           echo "✅ VERIFICACIÓN COMPLETA - Listo para ejecutar OCR"
       # ========================================
 
+      # Imagenes de la corrida anterior: a MIROVA se le pide solo lo que cambio (consulta_mirova.py).
+      # Sin cache se bajan todas, como antes.
+      - name: Restaurar imagenes de la corrida anterior
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/mirova_ocr
+          key: mirova-ocr-${{ github.run_id }}
+          restore-keys: mirova-ocr-
+
       - name: Ejecutar Scraper OCR
-        run: python scraper_ocr.py
+        run: MIROVA_CACHE_OCR="$HOME/.cache/mirova_ocr" python scraper_ocr.py
+
+      - name: Guardar imagenes para la proxima corrida
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/mirova_ocr
+          key: mirova-ocr-${{ github.run_id }}
 
       # V31.1: pasa al registro las pasadas que V31 dejo solo en el log de
       # rechazos (Dist.png POSTERIOR, VRP > 0), con su VRP y SIN distancia.

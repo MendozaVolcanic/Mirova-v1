@@ -1,6 +1,12 @@
-# 🌋 Mirova-OVDAS VRP Monitor (Chile) - V5.0
+# Mirova-v1: datos de MIROVA para volcanes de Chile
 
-**Mirova-OVDAS VRP Monitor** es una plataforma de **automatización y visualización científica** diseñada para el seguimiento de la Potencia Radiada Volcánica (VRP) en los principales centros eruptivos de Chile. El sistema actúa como un nodo de respaldo y análisis que captura, procesa y grafica la información pública de la plataforma **MIROVA** (Universidad de Turín).
+> **Los datos e imágenes de este repositorio son de MIROVA** (Middle InfraRed Observation of Volcanic Activity), Universidad de Turín, Italia:
+> [mirovaweb.it](https://www.mirovaweb.it/). Este visor no es de MIROVA ni está afiliado a ella. Uso sin fines comerciales y con atribución:
+> ver [Atribución y condiciones de uso](#atribución-y-condiciones-de-uso).
+>
+> *Data and images belong to MIROVA, University of Turin. This is an unofficial, non-commercial viewer for Chilean volcanoes.*
+
+Reúne y grafica lo que MIROVA publica sobre 11 volcanes chilenos. Sirve de referencia para comparar [VRP Chile](https://github.com/MendozaVolcanic/VRP-chile).
 
 ⚠️ **Aclaración:** Este software es una herramienta independiente de soporte técnico. No reemplaza los canales oficiales de alerta temprana de instituciones estatales.
 
@@ -11,7 +17,7 @@
 El sistema cuenta con un **Dashboard** que permite visualizar el estado de salud del monitor y las tendencias térmicas en tiempo real.
 
 > [!IMPORTANT]
-> **[👉 ACCEDER AL MONITOR EN VIVO (Standard OVDAS)](https://mendozavolcanic.github.io/Mirova-v1/)**
+> **[👉 Abrir el visor](https://mendozavolcanic.github.io/Mirova-v1/)**
 
 ### 🟢 Semáforo de Salud del Sistema
 
@@ -129,7 +135,7 @@ Ahora (V19):
 
 ---
 
-## 🎯 Red de Vigilancia (Configuración OVDAS)
+## 🎯 Volcanes incluidos
 
 Se aplica un filtro de precisión geográfica (**Geofencing**). Desde V29 (jun 2026) la
 clasificación dentro/fuera usa la **geometría medida en cada imagen** (detección de las
@@ -292,17 +298,24 @@ la historia en menos de un minuto. Estudio y verificador: repo VRP-chile,
 
 ---
 
-## 🙏 Acknowledgements
+## Atribución y condiciones de uso
 
-Toda la información térmica utilizada en este proyecto es procesada y obtenida a través de la infraestructura de la plataforma **MIROVA** (Middle InfraRed Observation of Volcanic Activity).
+**Fuente: MIROVA**, desarrollado y mantenido por el Departamento de Ciencias de la Tierra de la Universidad de Turín (Diego Coppola y colaboradores).
+Según [su página de créditos](https://www.mirovaweb.it/NRT/credits.php) («Use of Data», leída el 2026-12-22):
 
-* **Desarrollo y Mantenimiento:** Departamento de Ciencias de la Tierra de la [Universidad de Turín](https://www.unito.it/) (Italia), en colaboración con la [Universidad de Florencia](https://www.unifi.it/).
-* **Investigador Principal:** Diego Coppola.
-* **Referencias Científicas:**
-  * Coppola, D., et al. (2016). *Enhanced volcanic hot-spot detection using MODIS IR data: results from the MIROVA system*.
-  * Coppola, D., et al. (2020). *Thermal Remote Sensing for Global Volcano Monitoring: Experiences From the MIROVA System*.
-* Para más información, visite el sitio oficial de MIROVA.
-* We gratefully acknowledge NASA LANCE for access to MODIS and VIIRS Near Real Time products. Sentinel-2 and Landsat 8 data are accessed through the Copernicus Open Access Hub.
+- se puede copiar, compartir y citar **sin fines comerciales y con atribución a MIROVA**;
+- alterar, transformar o usar con fines comerciales requiere su permiso explícito.
+
+Este repositorio no otorga ninguna licencia sobre esos datos. Las tablas se leen de sus páginas y, en parte, de sus imágenes con OCR: pueden traer errores de lectura que no son
+de MIROVA. Para uso científico, MIROVA pide citar una o más de estas referencias:
+
+* Coppola et al. (2016), *Enhanced volcanic hot-spot detection using MODIS IR data*, [10.1144/SP426.5](https://doi.org/10.1144/SP426.5)
+* Coppola et al. (2020), *Thermal Remote Sensing for Global Volcano Monitoring*, [10.3389/feart.2019.00362](https://doi.org/10.3389/feart.2019.00362)
+* Massimetti et al. (2020), *Volcanic Hot-Spot Detection Using SENTINEL-2*, [10.3390/rs12050820](https://doi.org/10.3390/rs12050820)
+* Campus et al. (2022), *The Transition from MODIS to VIIRS*, [10.3390/s22051713](https://doi.org/10.3390/s22051713)
+
+MIROVA agradece a NASA LANCE por los productos MODIS y VIIRS casi en tiempo real. Si MIROVA prefiere que algo no esté aquí, se retira:
+[abrir un issue](https://github.com/MendozaVolcanic/Mirova-v1/issues).
 
 ---
 
