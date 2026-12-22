@@ -21,6 +21,7 @@ MIN_BYTES = 5000
 FIN_PNG = b"IEND\xaeB`\x82"
 FALLAS_SEGUIDAS_MAX = 5
 _fallas_seguidas = 0
+_omitidas = 0
 
 
 class Reintento(Retry):
@@ -42,14 +43,21 @@ def preparar(session):
 
 def descargar(session, url, destino, cache=None, timeout=25):
     """Deja en `destino` la imagen vigente. Con `cache` (carpeta), solo la baja si cambio. True si quedo escrita."""
-    global _fallas_seguidas
+    global _fallas_seguidas, _omitidas
     if _fallas_seguidas >= FALLAS_SEGUIDAS_MAX:
-        return False   # el servidor no responde: insistir alarga la corrida y otro disparo la cancelaria
+        # El servidor no responde: insistir alarga la corrida y otro disparo la cancelaria. Se prueba 1 de cada 5,
+        # por si vuelve; una respuesta buena reanuda todo.
+        _omitidas += 1
+        if _omitidas % 5:
+            return False
     guardada = os.path.join(cache, url.split("/")[-1]) if cache else None
     fecha = None
-    if guardada and os.path.exists(guardada) and os.path.exists(guardada + ".fecha"):
-        with open(guardada + ".fecha", encoding="ascii") as f:
-            fecha = f.read().strip()
+    if guardada and _copia_sana(guardada):
+        try:
+            with open(guardada + ".fecha", encoding="ascii") as f:
+                fecha = f.read().strip()
+        except (OSError, ValueError):
+            fecha = None   # sin fecha legible se baja entera
     condicion = {"If-Modified-Since": fecha} if fecha else {}
     try:
         r = session.get(url, headers=dict(CABECERAS, **condicion), timeout=timeout)
@@ -71,6 +79,16 @@ def descargar(session, url, destino, cache=None, timeout=25):
         except OSError as e:
             print(f"cache del OCR no escrita ({e}); se sigue sin ella")
     return True
+
+
+def _copia_sana(ruta):
+    """Una copia vacia o cortada no se usa: sin condicion en la consulta, MIROVA manda la imagen entera."""
+    try:
+        with open(ruta, "rb") as f:
+            datos = f.read()
+    except OSError:
+        return False
+    return len(datos) > MIN_BYTES and datos.endswith(FIN_PNG)
 
 
 def _guardar(ruta, contenido, fecha):
