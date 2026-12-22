@@ -770,7 +770,10 @@ def procesar():
     todos_eventos_nuevos = []
     
     # Procesar cada volcán × sensor
-    for volcan_id in VOLCANES_CONFIG.keys():
+    # Cada corrida parte en otro volcan: si el servidor falla y se corta, no quedan fuera siempre los mismos.
+    ids = list(VOLCANES_CONFIG)
+    k = int(time.time() // 1800) % len(ids)
+    for volcan_id in ids[k:] + ids[:k]:
         for sensor in SENSORES:
             try:
                 eventos_nuevos = procesar_volcan_sensor(
