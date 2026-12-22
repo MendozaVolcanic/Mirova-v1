@@ -16,6 +16,7 @@ import numpy as np
 from volcanes import VOLCANES_CONFIG, clasificacion_mirova, archivo_volcan
 from horas_utc import ahora_cl_y_utc, COL_PROCESO_UTC, COL_ULTIMA_UTC
 from orden_registros import ordenar_registros
+from consulta_mirova import CABECERAS, preparar
 
 CARPETA_PRINCIPAL = "monitoreo_satelital"
 RUTA_IMAGENES_BASE = os.path.join(CARPETA_PRINCIPAL, "imagenes_satelitales")
@@ -111,7 +112,7 @@ def descargar_v104(session, volcan_id, dt_utc, sensor_tabla, es_alerta_real):
         path_f = os.path.join(ruta_dia, filename)
 
         try:
-            r = session.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=25)
+            r = session.get(url, headers=CABECERAS, timeout=25)
             if r.status_code == 200 and len(r.content) > 5000:
                 with open(path_f, 'wb') as f:
                     f.write(r.content)
@@ -131,7 +132,7 @@ def descargar_v104(session, volcan_id, dt_utc, sensor_tabla, es_alerta_real):
 def procesar():
     os.makedirs(CARPETA_PRINCIPAL, exist_ok=True)
 
-    session = requests.Session()
+    session = preparar(requests.Session())
     # Hora de Chile (columnas de siempre) y hora UTC (issue #23) del MISMO instante.
     ahora_cl, ahora_utc = ahora_cl_y_utc(datetime.now(pytz.utc))
 
@@ -141,8 +142,7 @@ def procesar():
         df_master = pd.read_csv(DB_MASTER) if os.path.exists(DB_MASTER) else pd.DataFrame(columns=COLUMNAS_ESTANDAR)
         df_master['Fecha_Satelite_UTC_dt'] = pd.to_datetime(df_master['Fecha_Satelite_UTC'], errors="coerce")
 
-        headers = {'User-Agent': 'Mozilla/5.0'}
-        res = session.get("https://www.mirovaweb.it/NRT/latest.php", headers=headers, timeout=30)
+        res = session.get("https://www.mirovaweb.it/NRT/latest.php", headers=CABECERAS, timeout=30)
         if res.status_code != 200:
             raise TablaInesperada(f"latest.php respondio HTTP {res.status_code}")
 
