@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 import consulta_mirova as c
 
 U = "https://www.mirovaweb.it/x/Lascar_VIIRS375_Dist.png"
@@ -56,3 +58,27 @@ def test_todas_las_consultas_se_identifican():
         assert "Mozilla" not in t
         assert len(re.findall(r"session\.get\(", t)) == len(re.findall(r"session\.get\([^\n]*headers=CABECERAS", t))
     assert "github.com/MendozaVolcanic/Mirova-v1" in c.USER_AGENT and "@" not in c.USER_AGENT
+
+
+@pytest.fixture(autouse=True)
+def _sin_fallas():
+    c._fallas_seguidas = 0
+    yield
+    c._fallas_seguidas = 0
+
+
+def test_servidor_caido_se_deja_de_insistir(tmp_path):
+    class Caido:
+        n = 0
+
+        def get(self, url, **kw):
+            self.n += 1
+            return _Resp(503)
+    s = Caido()
+    assert not any(c.descargar(s, U, tmp_path / "a.png") for _ in range(66)) and s.n == c.FALLAS_SEGUIDAS_MAX
+
+
+def test_si_la_cache_no_se_puede_escribir_la_imagen_igual_sirve(tmp_path):
+    (tmp_path / "ocupado").write_text("un archivo donde iria la carpeta")
+    d = tmp_path / "d.png"
+    assert c.descargar(_Servidor(), U, d, str(tmp_path / "ocupado")) and d.read_bytes() == _png(b"a")
