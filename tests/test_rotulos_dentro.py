@@ -10,6 +10,8 @@ Se corre en node el JS real embebido en el HTML, con las anotaciones reales de
 crear_grafico, y se calcula la caja con las mismas reglas de anclaje de Plotly.
 """
 import json
+import os
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 
@@ -53,7 +55,7 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);
 
 function cajas() {
   const [x0, x1] = gd.layout.xaxis.range.map(pared), [y0, y1] = gd.layout.yaxis.range;
-  return gd.layout.annotations.filter(a => a.showarrow).map(a => {
+  return gd.layout.annotations.filter(a => a.showarrow && a.visible !== false).map(a => {
     const px = (pared(a.x) - x0) / (x1 - x0) * W, py = (y1 - a.y) / (y1 - y0) * H;
     const w = ANCHO(a.text), cx = px + a.ax, cy = py + a.ay;
     const izq = cx - {left: 0, center: w / 2, right: w}[a.xanchor];
@@ -64,6 +66,7 @@ function cajas() {
 }
 const r = {};
 alCargar(); emitir('plotly_afterplot'); r.inicial = cajas();
+r.boton = ctx.mirovaVentanaInicial ? ctx.mirovaVentanaInicial() : 30;
 for (const d of [30, 90, 180, 0]) { ctx.mirovaVentana(d); r[d] = cajas(); }
 console.log(JSON.stringify(r));
 """
@@ -114,9 +117,23 @@ def test_rotulos_enteros_y_separados(tmp_path, serie, area, modo_log):
     r = json.loads(out.stdout)
 
     fallas = []
+    # El boton marcado al abrir es el de la ventana que de verdad se muestra.
+    hay_recientes = min(d for d, _ in pts) < 30
+    if r.pop("boton") != (30 if hay_recientes else 0):
+        fallas.append("el boton marcado no es el de la ventana que se abre")
     for ventana, rotulos in r.items():
+        # MAX y ULTIMA son los de la ventana que se esta mirando.
+        dias = int(ventana) if ventana != "inicial" else (30 if hay_recientes else 0)
+        en_vista = [p for p in pts if not dias or p[0] < dias]
+        esperado = []
+        if en_vista:
+            maximo, ultima = max(en_vista, key=lambda p: p[1]), min(en_vista)
+            esperado = ([f"MÁX/ÚLTIMA: {maximo[1]:.2f} MW · 5.3 km"] if maximo == ultima else
+                        [f"MÁX: {maximo[1]:.2f} MW · 5.3 km", f"ÚLTIMA: {ultima[1]:.2f} MW · 5.3 km"])
+        if [x["texto"] for x in rotulos] != esperado:
+            fallas.append(f"{ventana}: dice {[x['texto'] for x in rotulos]}, debia decir {esperado}")
         vis = [x for x in rotulos if x["visible"]]
-        if ventana in ("inicial", "0") and len(vis) != len(rotulos):
+        if len(vis) != len(rotulos):
             fallas.append(f"{ventana}: falta un rotulo")
         for x in vis:
             a, b, c, d = x["caja"]
@@ -133,3 +150,24 @@ def test_rotulos_enteros_y_separados(tmp_path, serie, area, modo_log):
             if _flecha_sobre(*vis) or _flecha_sobre(*vis[::-1]):
                 fallas.append(f"{ventana}: una flecha cruza el texto del otro rotulo")
     assert not fallas, "\n".join(fallas)
+
+
+@requiere_node
+@pytest.mark.parametrize("ventana", [30, 0])
+def test_el_dashboard_marca_el_boton_de_la_ventana_abierta(tmp_path, ventana):
+    """prepararNav (index.html) marcaba siempre 1M, tambien en Copahue y Llaima,
+    que sin datos en 30 dias abren con la serie completa."""
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(raiz, "index.html"), encoding="utf-8") as f:
+        fn = re.search(r"function prepararNav\(iframe\) \{.*?\n        \}\n", f.read(), re.S).group(0)
+    js = tmp_path / "boton.js"
+    js.write_text(fn + """
+const botones = [30, 90, 180, 0].map(d => ({dataset: {dias: String(d)}, style: {},
+  classList: {toggle(c, si) { this.on = si; }}}));
+prepararNav({closest: () => ({querySelectorAll: () => botones}),
+  contentWindow: {mirovaDiasSerie: () => 250, mirovaVentanaInicial: () => %d}});
+console.log(JSON.stringify(botones.filter(b => b.classList.on).map(b => +b.dataset.dias)));
+""" % ventana, encoding="utf-8")
+    out = subprocess.run(["node", str(js)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == [ventana]

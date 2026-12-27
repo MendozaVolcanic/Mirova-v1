@@ -103,7 +103,8 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
     
     # --- Serie completa vs ventana visible -------------------------------------
     # Se GRAFICA toda la serie historica (para poder navegar hacia atras), pero
-    # la ESCALA y las etiquetas MAX/ULTIMA se calculan sobre los ultimos 30 dias,
+    # la ESCALA y las etiquetas MAX/ULTIMA se calculan aca sobre los ultimos 30 dias
+    # (al cambiar de ventana las recalcula el JS, ver _rotulosDeVentana),
     # que es la ventana que se abre por defecto. Si se calcularan sobre todo el
     # historico, un pico viejo (Lascar llego a 760 MW) aplastaria la vista actual
     # y "MAX" pasaria a significar "maximo historico" en vez de "maximo del
@@ -200,6 +201,24 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
         
         return None
 
+    # Texto del rotulo de cada punto ("1.31 MW · 0.4 km"), por serie. Viaja en
+    # layout.meta para que el JS rotule el MAX y la ULTIMA de cualquier ventana con
+    # el valor exacto (en escala log el eje Y no lo conserva).
+    textos_rotulo = {}
+
+    def _dist_txt(row):
+        """Distancia al cráter (km) para agregar después de la potencia."""
+        d = row.get('Distancia_km')
+        try:
+            if pd.notna(d):
+                return f" · {float(d):.1f} km"
+        except Exception:
+            pass
+        return ""
+
+    def _txt_rotulo(row):
+        return f"{row['VRP_MW']:.2f} MW{_dist_txt(row)}"
+
     sensores_agregados = set()
     
     for sensor in df_normal['Sensor'].unique():
@@ -251,6 +270,8 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
         
         df_sensor['VRP_Transformed'] = df_sensor['VRP_MW'].apply(transform)
         
+        textos_rotulo[sensor] = [_txt_rotulo(row) for _, row in df_sensor.iterrows()]
+
         if sensor not in sensores_agregados:
             fig.add_trace(go.Scatter(
                 x=df_sensor['Fecha_UTC'],
@@ -422,16 +443,6 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
             Plotly no dibujaba el rótulo: la flecha apunta entonces al piso."""
             return max(transform(val_mw), y_lo)
 
-        def _dist_txt(row):
-            """Distancia al cráter (km) para agregar después de la potencia."""
-            d = row.get('Distancia_km')
-            try:
-                if pd.notna(d):
-                    return f" · {float(d):.1f} km"
-            except Exception:
-                pass
-            return ""
-
         def _anclas(fecha, y_pos):
             """Ancla + offset que empujan la etiqueta HACIA ADENTRO desde el borde
             más cercano (X e Y). Es solo la posición inicial, relativa a la ventana
@@ -461,34 +472,27 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
         # ¿La última lectura es también el máximo? (mismo punto → una sola etiqueta)
         ult_es_max = (fecha_ult == fecha_max) and (ult_r['VRP_MW'] == max_r['VRP_MW'])
 
-        # --- Etiqueta MÁX (azul) — potencia + km ---
-        y_max = _y_rotulo(max_r['VRP_MW'])
-        xa, ax, ya, ay = _anclas(fecha_max, y_max)
-        fig.add_annotation(
-            x=fecha_max, y=y_max, xref="x", yref="y",
-            text=(f"MÁX/ÚLTIMA: {max_r['VRP_MW']:.2f} MW{_dist_txt(max_r)}" if ult_es_max
-                  else f"MÁX: {max_r['VRP_MW']:.2f} MW{_dist_txt(max_r)}"),
-            showarrow=True, arrowhead=2, arrowsize=1, arrowwidth=1.5, arrowcolor="white",
-            bgcolor="rgba(0,0,0,0.8)", bordercolor="#58a6ff", borderwidth=1.2,
-            font=dict(color="white", size=12),
-            xanchor=xa, yanchor=ya, ax=ax, ay=ay
-        )
-
-        # --- Etiqueta ÚLTIMA (naranja) — solo si es un punto distinto al MÁX ---
-        if not ult_es_max:
-            y_ult = _y_rotulo(ult_r['VRP_MW'])
-            xa, ax, ya, ay = _anclas(fecha_ult, y_ult)
+        def _rotulo(nombre, prefijo, row, color, visible=True):
+            y_pos = _y_rotulo(row['VRP_MW'])
+            xa, ax, ya, ay = _anclas(row['Fecha_UTC'], y_pos)
             fig.add_annotation(
-                x=fecha_ult, y=y_ult, xref="x", yref="y",
-                text=f"ÚLTIMA: {ult_r['VRP_MW']:.2f} MW{_dist_txt(ult_r)}",
+                name=nombre,   # lo busca el JS que recalcula los rotulos
+                x=row['Fecha_UTC'], y=y_pos, xref="x", yref="y",
+                text=f"{prefijo}: {_txt_rotulo(row)}", visible=visible,
                 showarrow=True, arrowhead=2, arrowsize=1, arrowwidth=1.5, arrowcolor="white",
-                bgcolor="rgba(0,0,0,0.8)", bordercolor="#f0883e", borderwidth=1.2,
+                bgcolor="rgba(0,0,0,0.8)", bordercolor=color, borderwidth=1.2,
                 font=dict(color="white", size=12),
                 xanchor=xa, yanchor=ya, ax=ax, ay=ay
             )
-    
+
+        # MÁX (azul) y ÚLTIMA (naranja). La segunda se crea siempre, oculta si es el
+        # mismo punto: en otra ventana puede hacer falta.
+        _rotulo("max", "MÁX/ÚLTIMA" if ult_es_max else "MÁX", max_r, "#58a6ff")
+        _rotulo("ultima", "ÚLTIMA", ult_r, "#f0883e", visible=not ult_es_max)
+
     fig.update_layout(
         template="plotly_dark",
+        meta=dict(rotulos=textos_rotulo),
         # Sin alto fijo: el gráfico ocupa el 100% del iframe que lo contiene, así
         # el dashboard puede agrandarlo (modo foco / pantalla completa) sin que
         # quede una banda muerta debajo. El alto real lo decide el CSS del
@@ -687,6 +691,11 @@ function _valoresY(tr) {
     return null;
 }
 
+function _esLog(gd) {
+    var ya = gd.layout.yaxis;
+    return !!(ya && ya.tickvals && ya.tickvals.length === 4);
+}
+
 function _ajustarVista(gd) {
     if (_ajustando) return;
     var xa = gd.layout.xaxis;
@@ -698,9 +707,7 @@ function _ajustarVista(gd) {
     var upd = {};
 
     // --- 1. eje Y sobre los puntos visibles (solo escala lineal) -------------
-    var esLog = gd.layout.yaxis && gd.layout.yaxis.tickvals &&
-                gd.layout.yaxis.tickvals.length === 4;
-    if (!esLog) {
+    if (!_esLog(gd)) {
         var vmax = null;
         (gd.data || []).forEach(function(tr) {
             if (tr.meta !== 'serie_vrp') return;      // ignora bandas y artefactos
@@ -742,8 +749,8 @@ function _ajustarVista(gd) {
 // el valor. Aca se busca, para cada rotulo, el lugar mas cercano a su punto en
 // que la caja cabe entera, no tapa los puntos rotulados ni al otro rotulo, y
 // ninguna flecha cruza el texto ni la flecha ajena. Tapar otras detecciones no se
-// prohibe (en Todo a veces no hay donde), pero encarece ese lugar. Solo se mueve la caja (ax, ay): el punto
-// al que apunta la flecha y el texto no cambian.
+// prohibe (en Todo a veces no hay donde), pero encarece ese lugar. Que punto se rotula y que
+// dice lo decide _rotulosDeVentana.
 var _lienzo = null;
 function _anchoTexto(txt, tam, familia) {
     if (!_lienzo) _lienzo = document.createElement('canvas').getContext('2d');
@@ -758,14 +765,24 @@ function _colocarRotulos(gd) {
     var rx = fl.xaxis.range, ry = fl.yaxis.range;
     var x0 = _pared(rx[0]), x1 = _pared(rx[1]);
 
-    var rot = [];
-    gd.layout.annotations.forEach(function(a, i) {
-        if (!a.showarrow) return;                    // la unidad (MW) no se mueve
+    var rot = [], upd = {}, quiero = _rotulosDeVentana(gd, x0, x1);
+    function pedir(i, a, nuevo) {
+        Object.keys(nuevo).forEach(function(k) {
+            // 'visible' ausente equivale a true
+            var hoy = (k === 'visible' && a[k] === undefined) ? true : a[k];
+            if (hoy !== nuevo[k]) upd['annotations[' + i + '].' + k] = nuevo[k];
+        });
+    }
+    gd.layout.annotations.forEach(function(viejo, i) {
+        var a = quiero[viejo.name];                  // la unidad (MW) no tiene nombre
+        if (!a) return;
+        pedir(i, viejo, a);
+        if (!a.visible) return;
         var px = (_pared(a.x) - x0) / (x1 - x0) * W;
         var py = (ry[1] - a.y) / (ry[1] - ry[0]) * H;
         if (!(px >= -1 && px <= W + 1 && py >= -1 && py <= H + 1)) return;
-        var tam = a.font.size;
-        rot.push({i: i, a: a, px: px, py: py,
+        var tam = viejo.font.size;
+        rot.push({i: i, a: viejo, px: px, py: py,
                   w: _anchoTexto(a.text, tam, fl.font.family) + 8, h: tam * 1.3 + 8});
     });
 
@@ -848,20 +865,43 @@ function _colocarRotulos(gd) {
     var plan = rot.length === 2
         ? pareja(rot[0], rot[1], true) || pareja(rot[0], rot[1], false)
         : rot.map(function(r) { return r.lugares[0]; });
-    if (!plan) return;                               // grafico minimo: queda como estaba
 
-    var upd = {};
     rot.forEach(function(r, n) {
-        if (!plan[n]) return;
-        var nuevo = {xanchor: 'center', yanchor: 'middle',
-                     ax: Math.round(plan[n].x - r.px), ay: Math.round(plan[n].y - r.py)};
-        Object.keys(nuevo).forEach(function(k) {
-            if (r.a[k] !== nuevo[k]) upd['annotations[' + r.i + '].' + k] = nuevo[k];
-        });
+        if (!plan || !plan[n]) return;               // grafico minimo: no hay donde moverlo
+        pedir(r.i, r.a, {xanchor: 'center', yanchor: 'middle',
+                     ax: Math.round(plan[n].x - r.px), ay: Math.round(plan[n].y - r.py)});
     });
     // Sin cambios no se llama a relayout: es lo que corta el ciclo, porque cada
     // relayout vuelve a disparar plotly_afterplot.
     if (Object.keys(upd).length) Plotly.relayout(gd, upd);
+}
+
+// MAX y ULTIMA de la ventana que se esta mirando. Python solo conoce la ventana con
+// que se abre; al pasar a Todo quedaba "MAX: 1.31 MW" con un punto de 37 a la vista.
+// Devuelve lo que debe decir cada rotulo, por nombre. Cuentan solo las series
+// encendidas en la leyenda; los artefactos marcados a mano nunca.
+function _rotulosDeVentana(gd, x0, x1) {
+    var textos = (gd.layout.meta || {}).rotulos || {}, max = null, ult = null;
+    (gd.data || []).forEach(function(tr) {
+        if (tr.meta !== 'serie_vrp' || tr.visible === false || tr.visible === 'legendonly') return;
+        var ys = _valoresY(tr) || [], txt = textos[tr.name] || [];
+        for (var i = 0; i < ys.length; i++) {
+            var t = _pared(tr.x[i]);
+            if (!(t >= x0 && t <= x1) || !txt[i]) continue;
+            var p = {t: t, x: tr.x[i], y: ys[i], txt: txt[i]};
+            if (!max || p.y > max.y) max = p;
+            if (!ult || p.t > ult.t) ult = p;
+        }
+    });
+    if (!max) return {max: {visible: false}, ultima: {visible: false}};
+    var mismo = max.t === ult.t && max.y === ult.y;
+    // En log la flecha no apunta bajo el piso del eje (4,7): Plotly no la dibujaria.
+    var piso = _esLog(gd) ? 4.7 : 0;
+    function rotulo(p, prefijo) {
+        return {visible: true, x: p.x, y: Math.max(p.y, piso), text: prefijo + ': ' + p.txt};
+    }
+    return {max: rotulo(max, mismo ? 'MÁX/ÚLTIMA' : 'MÁX'),
+            ultima: mismo ? {visible: false} : rotulo(ult, 'ÚLTIMA')};
 }
 
 // --- API para el dashboard --------------------------------------------------
@@ -878,6 +918,7 @@ function _limitesSerie(gd) {
     if (_X_FIN !== null) return;
     if (gd.layout && gd.layout.xaxis && gd.layout.xaxis.range) {
         _X_FIN = _pared(gd.layout.xaxis.range[1]);
+        _X0_ABRE = _pared(gd.layout.xaxis.range[0]);
     }
     var min = null;
     (gd.data || []).forEach(function(tr) {
@@ -905,6 +946,14 @@ window.mirovaVentana = function(dias) {
     }
     Plotly.relayout(gd, {'xaxis.range': [_paredStr(desde), _paredStr(_X_FIN)]});
     return true;
+};
+
+// Ventana con que se abre el grafico: 30, o 0 (Todo) si el volcan no tiene datos en
+// los ultimos 30 dias, caso en que Python parte el eje en el primer dato. El
+// dashboard lo usa para marcar el boton que corresponde.
+var _X0_ABRE = null;
+window.mirovaVentanaInicial = function() {
+    return (_X_INI !== null && _X0_ABRE !== null && Math.abs(_X0_ABRE - _X_INI) < 60000) ? 0 : 30;
 };
 
 // Dias que cubre la serie. El dashboard lo usa para no ofrecer una ventana mas
