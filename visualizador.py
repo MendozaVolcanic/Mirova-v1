@@ -416,6 +416,12 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
         # Rango Y según el modo (para ubicar las etiquetas sin que se salgan)
         y_lo, y_hi = (4.7, 9.0) if modo_log else (0.0, max(1.1, v_max_val * 1.5))
 
+        def _y_rotulo(val_mw):
+            """Altura a la que apunta la flecha. En log, un valor bajo el piso del
+            eje (0,05 MW da 4,699 y el eje parte en 4,7) dejaba el punto fuera y
+            Plotly no dibujaba el rótulo: la flecha apunta entonces al piso."""
+            return max(transform(val_mw), y_lo)
+
         def _dist_txt(row):
             """Distancia al cráter (km) para agregar después de la potencia."""
             d = row.get('Distancia_km')
@@ -428,8 +434,11 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
 
         def _anclas(fecha, y_pos):
             """Ancla + offset que empujan la etiqueta HACIA ADENTRO desde el borde
-            más cercano (X e Y) → nunca se sale del gráfico."""
-            propx = (fecha - hace_30_dias).total_seconds() / 86400 / 30
+            más cercano (X e Y). Es solo la posición inicial, relativa a la ventana
+            que se abre (que NO siempre son 30 días: sin datos recientes es la serie
+            completa). La definitiva la calcula _colocarRotulos en el navegador, que
+            conoce el tamaño real y la ventana elegida."""
+            propx = (fecha - x_inicio) / (x_fin - x_inicio)
             if propx > 0.78:      # cerca del borde derecho → texto hacia la izquierda
                 xa, ax = 'right', -28
             elif propx < 0.22:    # cerca del borde izquierdo → texto hacia la derecha
@@ -453,7 +462,7 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
         ult_es_max = (fecha_ult == fecha_max) and (ult_r['VRP_MW'] == max_r['VRP_MW'])
 
         # --- Etiqueta MÁX (azul) — potencia + km ---
-        y_max = transform(max_r['VRP_MW'])
+        y_max = _y_rotulo(max_r['VRP_MW'])
         xa, ax, ya, ay = _anclas(fecha_max, y_max)
         fig.add_annotation(
             x=fecha_max, y=y_max, xref="x", yref="y",
@@ -467,7 +476,7 @@ def crear_grafico(df_v, v, modo_log=False, anotaciones_v=None):
 
         # --- Etiqueta ÚLTIMA (naranja) — solo si es un punto distinto al MÁX ---
         if not ult_es_max:
-            y_ult = transform(ult_r['VRP_MW'])
+            y_ult = _y_rotulo(ult_r['VRP_MW'])
             xa, ax, ya, ay = _anclas(fecha_ult, y_ult)
             fig.add_annotation(
                 x=fecha_ult, y=y_ult, xref="x", yref="y",
@@ -726,6 +735,135 @@ function _ajustarVista(gd) {
                             .catch(function() { _ajustando = false; });
 }
 
+// --- Posicion de los rotulos MAX / ULTIMA ------------------------------------
+// Python no puede decidirla: depende del ancho real del grafico y de la ventana
+// que se este mirando. Al pasar de 1M a Todo un punto que estaba al centro queda
+// junto al borde derecho, y una caja puesta "hacia la derecha" se sale y pierde
+// el valor. Aca se busca, para cada rotulo, el lugar mas cercano a su punto en
+// que la caja cabe entera, no tapa los puntos rotulados ni al otro rotulo, y
+// ninguna flecha cruza el texto ni la flecha ajena. Tapar otras detecciones no se
+// prohibe (en Todo a veces no hay donde), pero encarece ese lugar. Solo se mueve la caja (ax, ay): el punto
+// al que apunta la flecha y el texto no cambian.
+var _lienzo = null;
+function _anchoTexto(txt, tam, familia) {
+    if (!_lienzo) _lienzo = document.createElement('canvas').getContext('2d');
+    _lienzo.font = tam + 'px ' + familia;
+    return _lienzo.measureText(txt).width;
+}
+
+function _colocarRotulos(gd) {
+    var fl = gd._fullLayout, s = fl && fl._size;
+    if (!s || !gd.layout.annotations) return;
+    var W = s.w, H = s.h, AIRE = 18;
+    var rx = fl.xaxis.range, ry = fl.yaxis.range;
+    var x0 = _pared(rx[0]), x1 = _pared(rx[1]);
+
+    var rot = [];
+    gd.layout.annotations.forEach(function(a, i) {
+        if (!a.showarrow) return;                    // la unidad (MW) no se mueve
+        var px = (_pared(a.x) - x0) / (x1 - x0) * W;
+        var py = (ry[1] - a.y) / (ry[1] - ry[0]) * H;
+        if (!(px >= -1 && px <= W + 1 && py >= -1 && py <= H + 1)) return;
+        var tam = a.font.size;
+        rot.push({i: i, a: a, px: px, py: py,
+                  w: _anchoTexto(a.text, tam, fl.font.family) + 8, h: tam * 1.3 + 8});
+    });
+
+    // c = centro de la caja del rotulo r; m = holgura alrededor de la caja
+    function toca(r, c, x, y, m) {
+        return Math.abs(x - c.x) < r.w / 2 + m && Math.abs(y - c.y) < r.h / 2 + m;
+    }
+    function lado(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0; }
+    function seCortan(a, b, p, q) { return lado(a, b, p) !== lado(a, b, q) && lado(p, q, a) !== lado(p, q, b); }
+    function sobreCaja(a, b, r, c) {                 // segmento a-b contra las diagonales de la caja
+        var w = r.w / 2, h = r.h / 2;
+        return seCortan(a, b, {x: c.x - w, y: c.y - h}, {x: c.x + w, y: c.y + h}) ||
+               seCortan(a, b, {x: c.x - w, y: c.y + h}, {x: c.x + w, y: c.y - h});
+    }
+    function flechasChocan(r, c, o, co) {
+        var p = {x: r.px, y: r.py}, q = {x: o.px, y: o.py};
+        return seCortan(p, c, q, co) || sobreCaja(p, c, o, co) || sobreCaja(q, co, r, c);
+    }
+
+    // Detecciones a la vista, para preferir los lugares despejados.
+    var puntos = [];
+    (gd.data || []).forEach(function(tr) {
+        if (tr.meta !== 'serie_vrp' || tr.visible === false || tr.visible === 'legendonly') return;
+        var ys = _valoresY(tr) || [];
+        for (var i = 0; i < ys.length; i++) {
+            var x = (_pared(tr.x[i]) - x0) / (x1 - x0) * W;
+            if (x >= 0 && x <= W) puntos.push({x: x, y: (ry[1] - ys[i]) / (ry[1] - ry[0]) * H});
+        }
+    });
+
+    // Centros posibles entre a y b (mas o menos cada 'paso'), extremos incluidos.
+    function pasos(a, b, paso) {
+        var n = Math.max(1, Math.min(45, Math.ceil((b - a) / paso))), l = [];
+        for (var k = 0; k <= n && b >= a; k++) l.push(a + (b - a) * k / n);
+        return l;
+    }
+
+    // Lugares posibles de cada rotulo, del mejor al peor. Moverse de lado cuesta
+    // menos que subir o bajar: la caja es ancha y baja.
+    rot.forEach(function(r) {
+        r.lugares = [];
+        var xs = pasos(r.w / 2 + 1, W - r.w / 2 - 1, 12);
+        pasos(r.h / 2 + 1, H - r.h / 2 - 1, 8).forEach(function(y) {
+            var fila = puntos.filter(function(p) { return Math.abs(p.y - y) < r.h / 2 + 3; });
+            xs.forEach(function(x) {
+                var c = {x: x, y: y};
+                if (rot.some(function(o) { return toca(r, c, o.px, o.py, o === r ? AIRE : 5); })) return;
+                var tapa = 0;
+                for (var i = 0; i < fila.length && tapa < 25; i++) {
+                    if (Math.abs(fila[i].x - x) < r.w / 2 + 3) tapa++;
+                }
+                c.costo = Math.abs(x - r.px) * 0.4 + Math.abs(y - r.py) + tapa * 4;
+                r.lugares.push(c);
+            });
+        });
+        r.lugares.sort(function(a, b) { return a.costo - b.costo; });
+    });
+
+    // Con dos rotulos se eligen los dos lugares a la vez (la pareja mas barata que
+    // no choca). De a uno, con los puntos juntos en un rincon, el primero encerraba
+    // al segundo. Las listas vienen ordenadas, asi que se corta apenas no mejora.
+    function pareja(r, o, cuidarFlechas) {
+        var mejor = null, total = Infinity;
+        for (var i = 0; i < r.lugares.length; i++) {
+            var c = r.lugares[i];
+            if (!o.lugares.length || c.costo + o.lugares[0].costo >= total) break;
+            for (var k = 0; k < o.lugares.length; k++) {
+                var co = o.lugares[k];
+                if (c.costo + co.costo >= total) break;
+                if (Math.abs(c.x - co.x) < (r.w + o.w) / 2 + 4 &&
+                    Math.abs(c.y - co.y) < (r.h + o.h) / 2 + 4) continue;
+                if (cuidarFlechas && flechasChocan(r, c, o, co)) continue;
+                mejor = [c, co]; total = c.costo + co.costo;
+                break;
+            }
+        }
+        return mejor;
+    }
+
+    var plan = rot.length === 2
+        ? pareja(rot[0], rot[1], true) || pareja(rot[0], rot[1], false)
+        : rot.map(function(r) { return r.lugares[0]; });
+    if (!plan) return;                               // grafico minimo: queda como estaba
+
+    var upd = {};
+    rot.forEach(function(r, n) {
+        if (!plan[n]) return;
+        var nuevo = {xanchor: 'center', yanchor: 'middle',
+                     ax: Math.round(plan[n].x - r.px), ay: Math.round(plan[n].y - r.py)};
+        Object.keys(nuevo).forEach(function(k) {
+            if (r.a[k] !== nuevo[k]) upd['annotations[' + r.i + '].' + k] = nuevo[k];
+        });
+    });
+    // Sin cambios no se llama a relayout: es lo que corta el ciclo, porque cada
+    // relayout vuelve a disparar plotly_afterplot.
+    if (Object.keys(upd).length) Plotly.relayout(gd, upd);
+}
+
 // --- API para el dashboard --------------------------------------------------
 // Dentro del dashboard los botones 1M/3M/6M/Todo estan en la cabecera de la
 // tarjeta (fuera del iframe) porque en el margen del grafico pisaban la
@@ -797,6 +935,10 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             if (tocaX) _ajustarVista(plotDiv);
         });
+        // Despues de cada dibujo: carga, cambio de ventana, zoom, foco o giro del
+        // celular. Todos cambian donde cae el punto dentro del grafico.
+        plotDiv.on('plotly_afterplot', function() { _colocarRotulos(plotDiv); });
+        _colocarRotulos(plotDiv);
         plotDiv.on('plotly_click', function(data) {
             var point = data.points[0];
             if (point.customdata) {
