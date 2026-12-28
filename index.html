@@ -353,21 +353,22 @@
             btn.classList.add('activo');
         }
 
-        // El grafico arranca en los ultimos 30 dias: se marca 1M para que el
-        // boton activo diga la verdad. Y se ocultan las ventanas mas largas que
+        // Se marca el boton de la ventana con que abrio el grafico: 1M, o Todo si
+        // el volcan no tiene datos en 30 dias y parte con la serie completa. Y se ocultan las ventanas mas largas que
         // la serie, que es lo que hacia el selector de Plotly.
         function prepararNav(iframe) {
             const cont = iframe.closest('.card');
             if (!cont) return;
-            let dias = 0;
+            let dias = 0, inicial = 30;
             try {
                 const w = iframe.contentWindow;
                 if (w && w.mirovaDiasSerie) dias = w.mirovaDiasSerie();
+                if (w && w.mirovaVentanaInicial) inicial = w.mirovaVentanaInicial();
             } catch (e) { return; }
             cont.querySelectorAll('.nav-btn').forEach(b => {
                 const d = parseInt(b.dataset.dias, 10);
                 b.style.display = (d && dias && dias <= d) ? 'none' : '';
-                b.classList.toggle('activo', d === 30);
+                b.classList.toggle('activo', d === inicial);
             });
         }
 
